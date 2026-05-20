@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+qiskit
+qiskit-aer
+qiskit-optimization
+qiskit-algorithms
+cvxpy
+yfinance
+pandas
+numpy
+matplotlib
+scipy
+pydantic

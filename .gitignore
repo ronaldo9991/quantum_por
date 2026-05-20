@@ -1,0 +1,34 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+dist/
+build/
+.eggs/
+*.pyc
+
+# Data cache (large, regenerated on first run)
+data_cache/
+
+# Env / secrets
+.env
+.env.*
+*.key
+
+# Node (proposal build only)
+proposal/node_modules/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+/tmp/
+
+# IDE
+.idea/
+.vscode/
+*.swp

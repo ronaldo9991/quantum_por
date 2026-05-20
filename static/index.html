@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Quantum Portfolio Lab · QAOA vs Markowitz</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Serif:wght@500&display=swap" rel="stylesheet">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <!-- ============ HEADER ============ -->
+  <header class="header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-mark">
+          <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true">
+            <circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="1.4"/>
+            <ellipse cx="16" cy="16" rx="13" ry="5.5" fill="none" stroke="currentColor" stroke-width="1.4" transform="rotate(45 16 16)"/>
+            <ellipse cx="16" cy="16" rx="13" ry="5.5" fill="none" stroke="currentColor" stroke-width="1.4" transform="rotate(-45 16 16)"/>
+            <circle cx="16" cy="16" r="2.4" fill="currentColor"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">Quantum Portfolio Lab</div>
+          <div class="brand-sub">Sensitivity of QAOA vs. Markowitz to data corruption</div>
+        </div>
+      </div>
+      <nav class="nav">
+        <a href="#dashboard" class="nav-link active">Dashboard</a>
+        <a href="#how-it-works" class="nav-link">How it Works</a>
+        <a href="#about" class="nav-link">Background</a>
+        <span id="data-pill" class="data-pill">connecting…</span>
+      </nav>
+    </div>
+  </header>
+
+  <!-- ============ INTRO ============ -->
+  <section class="container intro" id="dashboard">
+    <h1 class="page-title">Does a quantum optimiser handle dirty data better than the classical one?</h1>
+    <p class="lede">
+      This dashboard answers that question live. We pick a portfolio of US stocks two ways
+      — the classic <strong>Markowitz mean-variance</strong> method and the quantum
+      <strong>QAOA</strong> algorithm running on a Qiskit simulator — then we deliberately
+      <em>corrupt</em> the input data (add noise, drop observations, inject outliers, scramble
+      the covariance) and watch which method's decisions hold up.
+    </p>
+    <div class="callouts">
+      <div class="callout">
+        <div class="callout-k">1</div>
+        <div>
+          <div class="callout-h">Pull real prices</div>
+          <div class="callout-p">10 large-cap US stocks · 1 year of daily closes from Yahoo Finance via <code>yfinance</code>.</div>
+        </div>
+      </div>
+      <div class="callout">
+        <div class="callout-k">2</div>
+        <div>
+          <div class="callout-h">Solve twice</div>
+          <div class="callout-p">Classical brute-force Markowitz <em>and</em> QAOA on a Qiskit Aer simulator — same QUBO, same constraints.</div>
+        </div>
+      </div>
+      <div class="callout">
+        <div class="callout-k">3</div>
+        <div>
+          <div class="callout-h">Corrupt &amp; compare</div>
+          <div class="callout-p">Score every decision against the <em>clean</em> truth. The method whose curve degrades slower is more robust.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ MAIN LAYOUT ============ -->
+  <main class="container layout">
+    <!-- LEFT: CONTROLS -->
+    <aside class="panel controls">
+      <div class="panel-head">
+        <h2>Experiment controls</h2>
+        <p class="panel-sub">Adjust, then run. Each run executes the full sweep on both solvers.</p>
+      </div>
+
+      <div class="field">
+        <label class="field-label">
+          Asset universe
+          <span class="hint" data-tip="Click to include or exclude tickers. Brute-force Markowitz iterates every k-of-n subset, so n × C(n,k) stays fast for n ≤ 12.">?</span>
+        </label>
+        <div id="ticker-chips" class="chips"></div>
+      </div>
+
+      <div class="field">
+        <label class="field-label">
+          Portfolio size (k) — <span id="k-val" class="mono">4</span>
+          <span class="hint" data-tip="Pick exactly k assets out of n. Equal-weighted 1/k on each selected asset to keep the comparison fair.">?</span>
+        </label>
+        <input id="k" class="slider" type="range" min="2" max="6" value="4" />
+      </div>
+
+      <div class="field">
+        <label class="field-label">
+          Corruption channel
+          <span class="hint" data-tip="Each channel injects a different kind of real-world data problem before the optimiser sees the data.">?</span>
+        </label>
+        <div id="corruption-seg" class="segmented"></div>
+        <p id="corruption-explainer" class="explainer-inline"></p>
+      </div>
+
+      <div class="field">
+        <label class="field-label">
+          Trials per level — <span id="trials-val" class="mono">5</span>
+          <span class="hint" data-tip="Each corruption draws random noise, so we repeat each level N times to estimate mean and uncertainty bands.">?</span>
+        </label>
+        <input id="trials" class="slider" type="range" min="1" max="20" value="5" />
+      </div>
+
+      <div class="field">
+        <label class="field-label">
+          QAOA depth (p) — <span id="reps-val" class="mono">1</span>
+          <span class="hint" data-tip="Number of QAOA repetitions. Higher p → more expressive circuit → better solutions but slower. p=1 is enough for this problem size.">?</span>
+        </label>
+        <input id="reps" class="slider" type="range" min="1" max="3" value="1" />
+      </div>
+
+      <button id="run-btn" class="run-btn">Run experiment</button>
+      <div id="progress" class="progress hidden"><div class="progress-bar"></div></div>
+      <div id="run-meta" class="run-meta"></div>
+    </aside>
+
+    <!-- RIGHT: RESULTS -->
+    <section class="results">
+
+      <!-- VERDICT BLOCK -->
+      <div class="card verdict-card">
+        <div class="verdict-head">
+          <div>
+            <div class="card-kicker">Headline result</div>
+            <h2 id="verdict-title">Run an experiment to see the comparison.</h2>
+          </div>
+          <div id="verdict-badge" class="verdict-badge hidden"></div>
+        </div>
+        <p id="verdict-body" class="verdict-body">Both solvers will be benchmarked on clean data, then re-evaluated as the chosen corruption intensifies. The expected return and variance shown below are always scored against the <em>true</em> (clean) μ and Σ — that's how we know which decision was actually better.</p>
+      </div>
+
+      <!-- KPI ROW -->
+      <div class="kpi-row">
+        <div class="kpi">
+          <div class="kpi-label">Classical score (clean)
+            <span class="hint" data-tip="μᵀw − q·wᵀΣw evaluated on the clean μ, Σ. Higher is better.">?</span>
+          </div>
+          <div id="kpi-c-score" class="kpi-val">—</div>
+          <div id="kpi-c-detail" class="kpi-detail">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Quantum score (clean)
+            <span class="hint" data-tip="Same score, but the portfolio was chosen by QAOA sampling.">?</span>
+          </div>
+          <div id="kpi-q-score" class="kpi-val">—</div>
+          <div id="kpi-q-detail" class="kpi-detail">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Robustness winner
+            <span class="hint" data-tip="Whoever loses less expected return as corruption climbs to the top intensity level.">?</span>
+          </div>
+          <div id="kpi-winner" class="kpi-val">—</div>
+          <div id="kpi-winner-detail" class="kpi-detail">—</div>
+        </div>
+      </div>
+
+      <!-- COMPARISON BLOCK -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-kicker">Side-by-side</div>
+            <h3>Clean-baseline portfolios</h3>
+            <p class="muted">Stocks each method chose with no corruption. Green = both methods picked it; magenta = only this method picked it.</p>
+          </div>
+        </div>
+        <div id="portfolio-table" class="portfolio">
+          <div class="empty">Run an experiment to populate.</div>
+        </div>
+      </div>
+
+      <!-- DEGRADATION CHART -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-kicker">Headline chart</div>
+            <h3>Degradation curves</h3>
+            <p class="muted">As corruption intensity (x-axis) rises, the chosen portfolio's <em>true</em> expected return / variance changes. The method that stays flatter is more robust.</p>
+          </div>
+          <div class="tabs">
+            <button class="tab active" data-tab="ret">Expected return</button>
+            <button class="tab" data-tab="var">Variance</button>
+          </div>
+        </div>
+        <div id="chart-deg" class="chart"></div>
+        <p id="deg-caption" class="caption muted"></p>
+      </div>
+
+      <!-- STABILITY CHART -->
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <div class="card-kicker">Decision stability</div>
+            <h3>How often each method sticks with its clean baseline</h3>
+            <p class="muted">A bar at 1.0 means the corruption didn't change the optimiser's mind at all. Bars that fall to 0 mean the method is flipping its decisions.</p>
+          </div>
+        </div>
+        <div id="chart-stab" class="chart shorter"></div>
+      </div>
+
+      <!-- DATA + WORKFLOW -->
+      <div class="card" id="how-it-works">
+        <div class="card-head">
+          <div>
+            <div class="card-kicker">Under the hood</div>
+            <h3>How the dashboard works, step by step</h3>
+          </div>
+        </div>
+        <div class="workflow">
+          <div class="wf-step">
+            <div class="wf-k">A</div>
+            <div>
+              <div class="wf-h">Real prices from Yahoo Finance</div>
+              <p>The backend calls <code>yfinance.download(...)</code> once per session and caches a year of daily closes to <code>data_cache/</code>. We compute simple returns, then annualise: <code>μ = mean(returns) × 252</code>, <code>Σ = cov(returns) × 252</code>.</p>
+              <div id="data-meta" class="data-meta mono">loading…</div>
+            </div>
+          </div>
+          <div class="wf-step">
+            <div class="wf-k">B</div>
+            <div>
+              <div class="wf-h">Classical solver — brute-force Markowitz</div>
+              <p>For 10 stocks choosing 4, there are only C(10,4) = 210 subsets. We enumerate all of them, equal-weight each, and pick the one that maximises <code>μᵀw − q·wᵀΣw</code>. This is exact — no rounding or relaxation — so it's the gold standard to compare QAOA against.</p>
+            </div>
+          </div>
+          <div class="wf-step">
+            <div class="wf-k">C</div>
+            <div>
+              <div class="wf-h">Quantum solver — QAOA in Qiskit</div>
+              <p>We build the same problem as a QUBO over binary variables x ∈ {0,1}<sup>n</sup> with a penalty on the cardinality constraint, then map x = (1−z)/2 to get an Ising Hamiltonian with single-qubit terms h<sub>i</sub> and pair terms J<sub>ij</sub>. A parameterised QAOA circuit (depth <code>p</code>) is built in <code>qiskit</code> using <code>H</code>, <code>RZ</code>, <code>CX</code>, and <code>RX</code> gates, executed on <code>qiskit-aer</code>'s <code>AerSimulator</code>, and the angles (γ, β) are tuned with SciPy's COBYLA. After tuning we sample the final circuit, take the lowest-energy bitstring whose cardinality equals k, and return that as the quantum-chosen portfolio.</p>
+            </div>
+          </div>
+          <div class="wf-step">
+            <div class="wf-k">D</div>
+            <div>
+              <div class="wf-h">Corruption + scoring</div>
+              <p>For each intensity level we apply the chosen corruption to the inputs the solver sees, run both solvers, and score the resulting portfolio against the <em>clean</em> μ and Σ. Repeating this N times per level gives us the mean lines and shaded uncertainty bands on the charts above.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BACKGROUND -->
+      <div class="card" id="about">
+        <div class="card-head">
+          <div>
+            <div class="card-kicker">Background</div>
+            <h3>What's QAOA and why might it help?</h3>
+          </div>
+        </div>
+        <div class="bg-grid-2">
+          <div>
+            <h4>Markowitz mean-variance (1952)</h4>
+            <p>Markowitz's idea: balance the expected return of a portfolio against its variance, weighted by a risk-aversion <code>q</code>. With continuous weights it's a quadratic program; with binary "pick exactly k" it's NP-hard in general — but tiny for n ≤ 12.</p>
+          </div>
+          <div>
+            <h4>QUBO &amp; Ising mapping</h4>
+            <p>Any binary quadratic problem can be written as <em>Quadratic Unconstrained Binary Optimisation</em> by absorbing constraints as penalties, then mapped to an Ising Hamiltonian. That's the form quantum optimisers consume.</p>
+          </div>
+          <div>
+            <h4>QAOA (Farhi, Goldstone, Gutmann 2014)</h4>
+            <p>QAOA alternates between a cost-Hamiltonian rotation (<code>e^(-iγH<sub>C</sub>)</code>) and a mixing Hamiltonian rotation (<code>e^(-iβH<sub>M</sub>)</code>) for <code>p</code> rounds. The 2p angles are tuned classically to minimise the expected energy. Measuring the final state gives a candidate bitstring.</p>
+          </div>
+          <div>
+            <h4>Why this experiment matters</h4>
+            <p>Real financial inputs are <em>always</em> noisy — μ and Σ are estimated, never known. The research question is whether quantum optimisers, which are stochastic by nature, exhibit a different degradation profile than classical ones under that estimation risk.</p>
+          </div>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>Built for the QAOA × Markowitz sensitivity study · Qiskit 2.x · FastAPI · Plotly</span>
+      <span class="mono">localhost · simulator: Aer · Markowitz 1952 · Farhi–Goldstone–Gutmann 2014</span>
+    </div>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
